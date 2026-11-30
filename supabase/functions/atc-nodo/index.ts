@@ -96,7 +96,7 @@ async function desdeWeb(fecha: string): Promise<Json> {
 // Sincronización automática
 // IMPORTANTE: mantener HORARIOS y CANCHAS iguales a src/config/complejos.ts
 // ---------------------------------------------------------------------
-const HORARIOS = ['07:30', '09:00', '10:30', '12:00', '13:30', '15:00', '16:30', '18:00', '19:30', '21:00', '22:30']
+const HORARIOS = ['07:00', '08:30', '10:00', '11:30', '13:00', '14:30', '16:00', '17:30', '19:00', '20:30', '22:00']
 const CANCHAS: Record<string, string> = { '6261': 'C1', '6262': 'C2', '6263': 'C3' } // id en ATC -> cancha en la app
 const DURACION = 90
 
