@@ -811,13 +811,89 @@ grant execute on function public.reservas_nodo_atc_sincronizar_servicio(date, te
 grant execute on function public.reservas_nodo_fijo_eliminar(uuid, uuid)                                            to anon, authenticated;
 
 -- ---------------------------------------------------------------------
+-- Horarios de los turnos (se editan desde la pestaña "Horarios" de la app)
+-- Tienen que ser los mismos horarios de inicio que el club tiene en ATC.
+-- (migración 010; el cron que sincroniza 5' antes de cada turno está en esa migración)
+-- ---------------------------------------------------------------------
+create table if not exists public.reservas_nodo_horarios (
+  complejo         text primary key check (complejo in ('nodo')),
+  horas            text[] not null,   -- 'HH:MM', ordenadas, sin repetir
+  actualizado      timestamptz not null default now(),
+  actualizado_por  text,
+  check (cardinality(horas) between 1 and 24),
+  check (array_to_string(horas, ',') ~
+         '^(?:(?:[01][0-9]|2[0-3]):[0-5][0-9])(?:,(?:[01][0-9]|2[0-3]):[0-5][0-9])*$')
+);
+alter table public.reservas_nodo_horarios enable row level security;
+
+drop policy if exists "reservas_nodo_horarios lectura publica" on public.reservas_nodo_horarios;
+create policy "reservas_nodo_horarios lectura publica"
+  on public.reservas_nodo_horarios for select to anon, authenticated using (true);
+grant select on table public.reservas_nodo_horarios to anon, authenticated;
+
+-- Horarios de partida; si ya hay una fila no se toca (manda lo cargado en la app)
+insert into public.reservas_nodo_horarios (complejo, horas, actualizado_por)
+values ('nodo',
+        array['07:30','09:00','10:30','12:00','14:30','16:00','17:30','19:00','20:30','22:00'],
+        'script inicial')
+on conflict (complejo) do nothing;
+
+drop function if exists public.reservas_nodo_horarios_guardar(uuid, text, text[]);
+create function public.reservas_nodo_horarios_guardar(p_token uuid, p_complejo text, p_horas text[])
+returns text[]
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_nombre text := public.reservas_nodo__sesion(p_token);
+  v_horas  text[];
+  h        text;
+begin
+  if p_complejo is distinct from 'nodo' then
+    raise exception 'Complejo inválido.' using errcode = '22023';
+  end if;
+  if p_horas is null or cardinality(p_horas) = 0 then
+    raise exception 'Tiene que haber al menos un horario.' using errcode = '22023';
+  end if;
+
+  foreach h in array p_horas loop
+    if h is null or h !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+      raise exception 'Horario inválido: %. Usá el formato HH:MM.', coalesce(h, '(vacío)') using errcode = '22023';
+    end if;
+    if substr(h, 4, 2)::int % 5 <> 0 then
+      raise exception 'Horario inválido: %. Los minutos tienen que ser múltiplos de 5.', h using errcode = '22023';
+    end if;
+  end loop;
+
+  select array_agg(x order by x) into v_horas from (select distinct unnest(p_horas) as x) s;
+  if cardinality(v_horas) <> cardinality(p_horas) then
+    raise exception 'Hay horarios repetidos.' using errcode = '22023';
+  end if;
+  if cardinality(v_horas) > 24 then
+    raise exception 'Como máximo puede haber 24 horarios.' using errcode = '22023';
+  end if;
+
+  insert into public.reservas_nodo_horarios (complejo, horas, actualizado, actualizado_por)
+  values ('nodo', v_horas, now(), v_nombre)
+  on conflict (complejo) do update
+     set horas = excluded.horas, actualizado = excluded.actualizado, actualizado_por = excluded.actualizado_por;
+
+  return v_horas;
+end;
+$$;
+
+revoke all on function public.reservas_nodo_horarios_guardar(uuid, text, text[]) from public;
+grant execute on function public.reservas_nodo_horarios_guardar(uuid, text, text[]) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
 -- Tiempo real: cada cambio llega al instante a todos los celus abiertos
 -- ---------------------------------------------------------------------
 do $$
 declare
   t text;
 begin
-  foreach t in array array['reservas_nodo_turnos', 'reservas_nodo_contactos', 'reservas_nodo_fijos'] loop
+  foreach t in array array['reservas_nodo_turnos', 'reservas_nodo_contactos', 'reservas_nodo_fijos', 'reservas_nodo_horarios'] loop
     if not exists (
       select 1 from pg_publication_tables
        where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

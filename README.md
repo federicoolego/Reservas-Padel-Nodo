@@ -19,7 +19,9 @@ En **SQL Editor**:
 1. Corré `supabase/reservas-nodo.sql`. Crea tablas, funciones, permisos y tiempo real. Los contactos de la imagen se cargan desde la app. Se puede volver a correr sin romper nada.
 2. Corré `crear-usuario-nodo.sql`, después de poner la contraseña en `v_clave` (se entrega aparte y **no se sube al repo**).
 
-Tablas: `reservas_nodo_acceso`, `_sesiones`, `_turnos`, `_contactos`, `_fijos` y `_fijos_excepciones`.
+Tablas: `reservas_nodo_acceso`, `_sesiones`, `_turnos`, `_contactos`, `_fijos`, `_fijos_excepciones` y `_horarios`.
+
+Si la base ya estaba armada, corré además `supabase/migracion-nodo-010-horarios-editables.sql` (horarios editables desde la app) y **volvé a publicar la Edge Function `atc-nodo`**.
 
 Los nombres de tablas y funciones que usa el front están todos en `src/config/db.ts`.
 
@@ -50,8 +52,9 @@ ATC no informa para quién es la reserva.
   (`supabase/migracion-nodo-009-realtime-atc-consultas.sql`). Sin polling.
 - **Sincronización automática** (Supabase Cron → Edge Function `atc-nodo`): corre **5 minutos antes de cada turno**
   (jobs `nodo-atc-pre-turno-55` y `nodo-atc-pre-turno-25`, ver `supabase/migracion-nodo-008-cron-pre-turno.sql`).
-  Las expresiones están en **UTC** (Argentina = UTC-3). **Si cambian los horarios**, actualizar en los tres lugares:
-  `src/config/complejos.ts`, `HORARIOS` en la Edge Function y los jobs de la migración 008.
+  Desde la migración 010 hay un solo job (`nodo-atc-pre-turno`) que corre cada 5 minutos y solo llama a la Edge Function cuando
+  falta 5 minutos para un turno de la lista vigente, así que **seguirá sola los horarios que se carguen en la app**.
+  La Edge Function lee los horarios de `reservas_nodo_horarios`.
 - La tabla es de **solo lectura** y la pestaña **Fijos** no se muestra: `reservasManuales: false` en
   `src/config/complejos.ts`. Con `true` vuelve todo (reservar/liberar a mano y turnos fijos); el código está intacto.
 
@@ -79,7 +82,10 @@ Las reglas están en dos lugares: `src/config/limites.ts` (la app) y `reservas_n
 
 ## Cambiar canchas, horarios o teléfonos
 
-Canchas y horarios están en `src/config/complejos.ts`. Los teléfonos de la imagen se editan desde la app
+Los **horarios** de los turnos se editan desde la app (pestaña **Horarios**) y quedan en `reservas_nodo_horarios`; no hay que tocar
+código ni volver a publicar. Tienen que coincidir con los horarios de inicio que el club tiene en ATC. Los de
+`src/config/complejos.ts` y `HORARIOS_RESPALDO` en la Edge Function son solo un respaldo.
+Las canchas están en `src/config/complejos.ts`. Los teléfonos de la imagen se editan desde la app
 (pestaña Imagen → Contactos de la imagen).
 
 ## Cambiar la contraseña

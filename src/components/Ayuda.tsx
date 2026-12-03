@@ -108,6 +108,11 @@ export default function Ayuda({ alCerrar, manual = true }: { alCerrar: () => voi
             <p>La ocupación se calcula sobre los horarios en que el club abrió en ATC: si un día abre a las 15:00, la mañana no cuenta como vacía.</p>
           </Seccion>
 
+          <Seccion titulo="Horarios de los turnos">
+            <p>En la pestaña {b('Horarios')} se cambian las horas de inicio de los turnos: editá, quitá o agregá horarios y tocá {b('Guardar horarios')}. El cambio se ve al instante en todos los dispositivos (tabla, imagen y estadísticas).</p>
+            <p>Tienen que coincidir con los horarios de inicio que el club tiene en ATC. Después de un cambio, tocá {b('Actualizar')} en Turnos para traer lo de ATC.</p>
+          </Seccion>
+
           <Seccion titulo="Compartir la imagen">
             <p>En la pestaña {b('Imagen')} está la imagen del día elegido, actualizada con la tabla. No hay que generarla: cambia sola con cada reserva.</p>
             <p>En el celu, tocá {b('Compartir por WhatsApp')} y elegí el chat o el estado. En la compu, tocá {b('Descargar imagen')} y arrastrala a WhatsApp Web.</p>

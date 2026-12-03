@@ -8,10 +8,11 @@
 // Entrada:  POST { "fecha": "YYYY-MM-DD" }
 // Salida:   { fecha, abierto, apertura, cierre, fuente, canchas: [{ id, nombre, libres: ["15:00", ...] }] }
 //
-// Modo sincronizar (lo dispara Supabase Cron 5 minutos antes de cada turno, ver migración 008):
+// Modo sincronizar (lo dispara Supabase Cron 5 minutos antes de cada turno, ver migraciones 008 y 010):
 //   POST { "sincronizar": true } con el header x-cron-secret = secreto ATC_CRON_SECRET.
 //   Consulta ATC para HOY y guarda en la base los turnos ocupados, aunque nadie tenga la app
 //   abierta, así cada turno queda registrado antes de empezar.
+//   Los horarios de los turnos salen de la tabla reservas_nodo_horarios (pestaña "Horarios" de la app).
 // =====================================================================
 
 const CLUB_ID = 1669 // NODO Club de pádel & Co (Villa Ramallo)
@@ -94,9 +95,10 @@ async function desdeWeb(fecha: string): Promise<Json> {
 
 // ---------------------------------------------------------------------
 // Sincronización automática
-// IMPORTANTE: mantener HORARIOS y CANCHAS iguales a src/config/complejos.ts
+// Los HORARIOS se leen de la base (tabla reservas_nodo_horarios, se editan desde la pestaña "Horarios" de la app).
+// HORARIOS_RESPALDO solo se usa si la base no responde. IMPORTANTE: mantener CANCHAS igual a src/config/complejos.ts
 // ---------------------------------------------------------------------
-const HORARIOS = ['07:00', '08:30', '10:00', '11:30', '13:00', '14:30', '16:00', '17:30', '19:00', '20:30', '22:00']
+const HORARIOS_RESPALDO = ['07:30', '09:00', '10:30', '12:00', '14:30', '16:00', '17:30', '19:00', '20:30', '22:00']
 const CANCHAS: Record<string, string> = { '6261': 'C1', '6262': 'C2', '6263': 'C3' } // id en ATC -> cancha en la app
 const DURACION = 90
 
@@ -111,7 +113,7 @@ export function ahoraAR(d = new Date()) {
 }
 
 /** Misma regla que la app (src/lib/atc.ts): turnos en horario del club, que no empezaron y que ATC no muestra libres */
-export function ocupados(d: DisponibilidadATC, ahora: { hoy: string; hora: string }): string[] {
+export function ocupados(d: DisponibilidadATC, ahora: { hoy: string; hora: string }, horarios: string[] = HORARIOS_RESPALDO): string[] {
   if (!d.abierto || !d.apertura || !d.cierre) return []
   const abre = minutos(d.apertura)
   const cierra = d.cierre === '00:00' ? 24 * 60 : minutos(d.cierre)
@@ -120,7 +122,7 @@ export function ocupados(d: DisponibilidadATC, ahora: { hoy: string; hora: strin
     const nuestra = CANCHAS[c.id]
     if (!nuestra) continue
     const libres = new Set(c.libres)
-    for (const h of HORARIOS) {
+    for (const h of horarios) {
       const m = minutos(h)
       if (m < abre || m + DURACION > cierra) continue
       if (d.fecha === ahora.hoy && h <= ahora.hora) continue
@@ -128,6 +130,22 @@ export function ocupados(d: DisponibilidadATC, ahora: { hoy: string; hora: strin
     }
   }
   return out
+}
+
+/** Horarios vigentes (los que se cargaron en la app). Si la base no responde, usa los de respaldo. */
+async function horariosVigentes(url: string, clave: string): Promise<string[]> {
+  try {
+    const r = await fetch(`${url}/rest/v1/reservas_nodo_horarios?complejo=eq.nodo&select=horas`, {
+      headers: { apikey: clave, Authorization: `Bearer ${clave}` },
+    })
+    if (!r.ok) throw new Error(String(r.status))
+    const [fila] = (await r.json()) as { horas: string[] }[]
+    const horas = (fila?.horas ?? []).filter((h) => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(h))
+    if (horas.length) return horas
+  } catch (e) {
+    console.error('No se pudieron leer los horarios de la base, se usan los de respaldo:', (e as Error).message)
+  }
+  return HORARIOS_RESPALDO
 }
 
 async function consultar(fecha: string): Promise<DisponibilidadATC> {
@@ -144,12 +162,13 @@ async function sincronizar(req: Request): Promise<Response> {
   if (!secreto) return json({ error: 'Falta configurar el secreto ATC_CRON_SECRET en la Edge Function' }, 500)
   if (req.headers.get('x-cron-secret') !== secreto) return json({ error: 'No autorizado' }, 401)
 
-  const ahora = ahoraAR()
-  const d = await consultar(ahora.hoy)
-  const lista = ocupados(d, ahora)
   const url = env('SUPABASE_URL')
   const clave = env('SUPABASE_SERVICE_ROLE_KEY')
   if (!url || !clave) return json({ error: 'Faltan SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY' }, 500)
+
+  const ahora = ahoraAR()
+  const [d, horarios] = await Promise.all([consultar(ahora.hoy), horariosVigentes(url, clave)])
+  const lista = ocupados(d, ahora, horarios)
   const r = await fetch(`${url}/rest/v1/rpc/reservas_nodo_atc_sincronizar_servicio`, {
     method: 'POST',
     headers: { apikey: clave, Authorization: `Bearer ${clave}`, 'Content-Type': 'application/json' },

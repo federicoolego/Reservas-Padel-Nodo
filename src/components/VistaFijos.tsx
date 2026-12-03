@@ -198,7 +198,7 @@ function EditorFijo({ complejo, token, inicial, alCerrar, alGuardar, alVencerSes
             <label className="block">
               <span className={etiqueta}>Hora</span>
               <select className={campo} value={datos.hora} onChange={(e) => setDatos({ ...datos, hora: e.target.value })}>
-                {complejo.horarios.map((h) => <option key={h} value={h}>{h}</option>)}
+                {(complejo.horarios.includes(datos.hora) ? complejo.horarios : [...complejo.horarios, datos.hora].sort()).map((h) => <option key={h} value={h}>{h}</option>)}
               </select>
             </label>
           </div>

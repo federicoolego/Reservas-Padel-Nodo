@@ -7,6 +7,7 @@ export const TABLA = {
   contactos: `${PREFIJO}_contactos`,
   fijos: `${PREFIJO}_fijos`,
   atcConsultas: `${PREFIJO}_atc_consultas`,
+  horarios: `${PREFIJO}_horarios`,
 } as const
 
 export const RPC = {
@@ -22,8 +23,11 @@ export const RPC = {
   fijoGuardar: `${PREFIJO}_fijo_guardar`,
   fijoEliminar: `${PREFIJO}_fijo_eliminar`,
   atcSincronizar: `${PREFIJO}_atc_sincronizar`,
+  horariosGuardar: `${PREFIJO}_horarios_guardar`,
 } as const
 
 // Claves de localStorage: otras apps del mismo dominio (federicoolego.github.io) lo comparten.
 export const CLAVE_SESION = 'nodo-reservas:sesion:v1'
 export const CLAVE_AUTH = 'nodo-reservas:auth'
+// Último horario conocido (para que la app abra al instante y también sin conexión)
+export const CLAVE_HORARIOS = 'nodo-reservas:horarios:v1'
